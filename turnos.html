@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turnos · Mapulauquen</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: #f7f7f5;
+    color: #1f1f1e;
+    padding: 18px;
+    max-width: 480px;
+    margin: 0 auto;
+  }
+  h1 { font-size: 20px; margin: 0 0 2px 0; }
+  .subtitle { font-size: 13px; color: #90897f; margin-bottom: 18px; }
+
+  .tabs { display: flex; gap: 8px; margin-bottom: 18px; background: #eeece6; padding: 4px; border-radius: 12px; }
+  .tab-btn {
+    flex: 1; padding: 10px 12px; border-radius: 9px; border: none;
+    background: transparent; font-size: 15px; font-weight: 600; cursor: pointer; color: #7a766c;
+  }
+  .tab-btn.active { background: #fff; color: #1f1f1e; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+
+  .today-card {
+    border-radius: 18px; padding: 18px 20px; margin-bottom: 20px; color: #fff;
+    background: linear-gradient(135deg, #d97757, #c05a37);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .today-card .icon { font-size: 34px; line-height: 1; }
+  .today-card .label { font-size: 11px; opacity: .85; text-transform: uppercase; letter-spacing: .06em; }
+  .today-card .date { font-size: 15px; font-weight: 600; margin: 2px 0 4px 0; }
+  .today-card .status { font-size: 20px; font-weight: 700; }
+  .today-card.nodata { background: #e5e3dc; color: #6b6a63; }
+  .today-card.is-red { background: linear-gradient(135deg, #e05a4e, #b53a30); }
+
+  .cal-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  .cal-nav button {
+    border: none; background: #eeece6; border-radius: 50%;
+    width: 32px; height: 32px; font-size: 16px; cursor: pointer; color: #444;
+  }
+  .cal-nav button:disabled { opacity: .25; cursor: default; }
+  .cal-title { font-size: 16px; font-weight: 700; text-transform: capitalize; }
+  .cal-summary { text-align: center; font-size: 12.5px; color: #90897f; margin-bottom: 12px; }
+
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; margin-bottom: 4px; }
+  .cal-dow { text-align: center; font-size: 11px; font-weight: 700; color: #b3ada0; text-transform: uppercase; padding-bottom: 2px; }
+  .cal-cell {
+    aspect-ratio: 1 / 1;
+    border-radius: 12px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: #f1f0ec; color: #c2bdb0; gap: 1px;
+  }
+  .cal-cell.empty { background: transparent; }
+  .cal-cell .num { font-size: 14px; font-weight: 700; }
+  .cal-cell .icon { font-size: 14px; line-height: 1; }
+  .cal-cell.trabajo { background: #eaeefc; color: #3d4fb0; }
+  .cal-cell.libre { background: #e6f6ec; color: #1f8a4c; }
+  .cal-cell.compensatorio { background: #fbe0df; color: #b3261e; }
+  .cal-cell.feriado { background: #f7d0ce; color: #9c1c14; }
+  .cal-cell.is-today { box-shadow: 0 0 0 2.5px #d97757 inset; }
+
+  .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 16px; margin: 16px 0 22px 0; }
+  .legend-item { display: flex; align-items: center; gap: 5px; font-size: 12px; color: #7a766c; }
+
+  .footer-note { font-size: 11.5px; color: #b3ada0; text-align: center; line-height: 1.5; }
+</style>
+</head>
+<body>
+
+<h1>Turnos · Mapulauquen</h1>
+<div class="subtitle">¿Trabajo hoy? Revisa tu calendario.</div>
+
+<div class="tabs">
+  <button class="tab-btn" id="btn-hugo">Hugo</button>
+  <button class="tab-btn" id="btn-adriana">Adriana</button>
+</div>
+
+<div id="today-slot"></div>
+
+<div class="cal-nav">
+  <button id="prev-month" aria-label="Mes anterior">‹</button>
+  <div class="cal-title" id="cal-title"></div>
+  <button id="next-month" aria-label="Mes siguiente">›</button>
+</div>
+<div class="cal-summary" id="cal-summary"></div>
+
+<div class="cal-grid" id="cal-dows"></div>
+<div class="cal-grid" id="cal-grid"></div>
+
+<div class="legend">
+  <div class="legend-item">💼 Trabajo</div>
+  <div class="legend-item">🙂 Libre</div>
+  <div class="legend-item">🔄 Compensatorio</div>
+  <div class="legend-item">🎉 Feriado irrenunciable</div>
+</div>
+
+<div class="footer-note" id="footer-note"></div>
+
+<script>
+// Datos "quemados" - actualizar manualmente cuando cambien los turnos.
+// Formato: dd/mm/yyyy,turno Hugo,turno Adriana
+const RAW = `
+01/04/2026,Trabajo,Trabajo
+02/04/2026,Trabajo,Trabajo
+03/04/2026,Trabajo,Trabajo
+04/04/2026,Trabajo,Trabajo
+05/04/2026,Trabajo R. 30%,Trabajo R. 30%
+06/04/2026,Libre Descanso,Trabajo
+07/04/2026,Trabajo,Libre Descanso
+08/04/2026,Trabajo,Trabajo
+09/04/2026,Trabajo,Trabajo
+10/04/2026,Trabajo,Trabajo
+11/04/2026,Trabajo,Trabajo
+12/04/2026,Libre Descanso,Libre Descanso
+13/04/2026,Trabajo,Trabajo
+14/04/2026,Libre Compensatorio,Trabajo
+15/04/2026,Trabajo,Libre Compensatorio
+16/04/2026,Trabajo,Trabajo
+17/04/2026,Trabajo,Trabajo
+18/04/2026,Trabajo,Trabajo
+19/04/2026,Trabajo R. 30%,Trabajo R. 30%
+20/04/2026,Trabajo,Trabajo
+21/04/2026,Libre Descanso,Trabajo
+22/04/2026,Trabajo,Libre Descanso
+23/04/2026,Trabajo,Trabajo
+24/04/2026,Trabajo,Trabajo
+25/04/2026,Trabajo,Trabajo
+26/04/2026,Libre Descanso,Libre Descanso
+27/04/2026,Trabajo,Trabajo
+28/04/2026,Libre Compensatorio,Trabajo
+29/04/2026,Trabajo,Libre Compensatorio
+30/04/2026,Trabajo,Trabajo
+01/05/2026,Libre Feriado Irrenunciable,Libre Feriado Irrenunciable
+02/05/2026,Trabajo,Trabajo
+03/05/2026,Trabajo R. 30%,Trabajo R. 30%
+04/05/2026,Trabajo,Trabajo
+05/05/2026,Libre Descanso,Trabajo
+06/05/2026,Trabajo,Libre Descanso
+07/05/2026,Trabajo,Trabajo
+08/05/2026,Trabajo,Trabajo
+09/05/2026,Trabajo,Trabajo
+10/05/2026,Libre Descanso,Libre Descanso
+11/05/2026,Trabajo,Trabajo
+12/05/2026,Libre Compensatorio,Trabajo
+13/05/2026,Trabajo,Libre Compensatorio
+14/05/2026,Trabajo,Trabajo
+15/05/2026,Trabajo,Trabajo
+16/05/2026,Trabajo,Trabajo
+17/05/2026,Trabajo R. 30%,Trabajo R. 30%
+18/05/2026,Trabajo,Trabajo
+19/05/2026,Libre Descanso,Trabajo
+20/05/2026,Trabajo,Libre Descanso
+21/05/2026,Trabajo,Trabajo
+22/05/2026,Trabajo,Trabajo
+23/05/2026,Trabajo,Trabajo
+24/05/2026,Libre Descanso,Libre Descanso
+25/05/2026,Trabajo,Trabajo
+26/05/2026,Libre Compensatorio,Trabajo
+27/05/2026,Trabajo,Libre Compensatorio
+28/05/2026,Trabajo,Trabajo
+29/05/2026,Trabajo,Trabajo
+30/05/2026,Trabajo,Trabajo
+31/05/2026,Trabajo R. 30%,Trabajo R. 30%
+01/06/2026,Trabajo,Trabajo
+02/06/2026,Libre Descanso,Trabajo
+03/06/2026,Trabajo,Libre Descanso
+04/06/2026,Trabajo,Trabajo
+05/06/2026,Trabajo,Trabajo
+06/06/2026,Trabajo,Trabajo
+07/06/2026,Libre Descanso,Trabajo
+08/06/2026,Trabajo,Trabajo
+09/06/2026,Trabajo,Trabajo
+10/06/2026,Trabajo,Libre Descanso
+11/06/2026,Trabajo,Trabajo
+12/06/2026,Trabajo,Trabajo
+13/06/2026,Trabajo,Trabajo
+14/06/2026,Libre Descanso,Libre Descanso
+15/06/2026,Trabajo,Trabajo
+16/06/2026,Trabajo,Trabajo
+17/06/2026,Trabajo,Libre Descanso
+18/06/2026,Trabajo,Trabajo
+19/06/2026,Trabajo,Trabajo
+20/06/2026,Trabajo,Trabajo
+21/06/2026,Libre Descanso,Trabajo
+22/06/2026,Trabajo,Trabajo
+23/06/2026,Trabajo,Trabajo
+24/06/2026,Trabajo,Libre Compensatorio
+25/06/2026,Trabajo,Trabajo
+26/06/2026,Trabajo,Trabajo
+27/06/2026,Trabajo,Trabajo
+28/06/2026,Libre Descanso,Libre Descanso
+29/06/2026,Trabajo,Trabajo
+30/06/2026,Trabajo,Trabajo
+01/07/2026,Trabajo,Libre Compensatorio
+02/07/2026,Trabajo,Trabajo
+03/07/2026,Trabajo,Trabajo
+04/07/2026,Trabajo,Trabajo
+05/07/2026,Libre,Trabajo
+06/07/2026,Trabajo,Trabajo
+07/07/2026,Trabajo,Trabajo
+08/07/2026,Trabajo,Libre
+09/07/2026,Trabajo,Trabajo
+10/07/2026,Trabajo,Trabajo
+11/07/2026,Libre Compensatorio,Trabajo
+12/07/2026,Libre,Libre
+13/07/2026,Trabajo,Trabajo
+14/07/2026,Trabajo,Trabajo
+15/07/2026,Trabajo,Trabajo
+16/07/2026,Libre,Libre
+17/07/2026,Trabajo,Trabajo
+18/07/2026,Trabajo,Trabajo
+19/07/2026,Libre,Libre
+20/07/2026,Libre Compensatorio,Trabajo
+21/07/2026,Trabajo,Trabajo
+22/07/2026,Trabajo,Libre Compensatorio
+23/07/2026,Trabajo,Trabajo
+24/07/2026,Trabajo,Trabajo
+25/07/2026,Trabajo,Trabajo
+26/07/2026,Libre,Trabajo
+27/07/2026,Trabajo,Trabajo
+28/07/2026,Trabajo,Trabajo
+29/07/2026,Trabajo,Libre
+30/07/2026,Trabajo,Trabajo
+31/07/2026,Trabajo,Trabajo
+01/08/2026,Trabajo,Trabajo
+02/08/2026,Libre,Trabajo
+03/08/2026,Trabajo,Trabajo
+04/08/2026,Trabajo,Trabajo
+05/08/2026,Trabajo,Libre
+06/08/2026,Trabajo,Trabajo
+07/08/2026,Trabajo,Trabajo
+08/08/2026,Trabajo,Trabajo
+09/08/2026,Libre,Trabajo
+10/08/2026,Trabajo,Libre
+11/08/2026,Trabajo,Trabajo
+12/08/2026,Trabajo,Trabajo
+13/08/2026,Trabajo,Trabajo
+14/08/2026,Trabajo,Trabajo
+15/08/2026,Trabajo,Libre
+16/08/2026,Libre,Trabajo
+17/08/2026,Libre Compensatorio,Trabajo
+18/08/2026,Trabajo,Trabajo
+19/08/2026,Trabajo,Libre
+20/08/2026,Trabajo,Trabajo
+21/08/2026,Trabajo,Trabajo
+22/08/2026,Trabajo,Trabajo
+23/08/2026,Libre,Libre
+24/08/2026,Trabajo,Trabajo
+25/08/2026,Trabajo,Trabajo
+26/08/2026,Trabajo,Trabajo
+27/08/2026,Trabajo,Trabajo
+28/08/2026,Trabajo,Trabajo
+29/08/2026,Trabajo,Trabajo
+30/08/2026,Libre,Libre
+31/08/2026,Trabajo,Trabajo
+01/09/2026,Trabajo,Trabajo
+02/09/2026,Trabajo,Libre
+03/09/2026,Trabajo,Trabajo
+04/09/2026,Trabajo,Trabajo
+05/09/2026,Trabajo,Trabajo
+06/09/2026,Libre,Trabajo
+07/09/2026,Trabajo,Trabajo
+08/09/2026,Trabajo,Trabajo
+09/09/2026,Trabajo,Libre
+10/09/2026,Trabajo,Trabajo
+11/09/2026,Trabajo,Trabajo
+12/09/2026,Trabajo,Trabajo
+13/09/2026,Libre,Libre
+14/09/2026,Trabajo,Trabajo
+15/09/2026,Trabajo,Trabajo
+16/09/2026,Trabajo,Trabajo
+17/09/2026,Trabajo,Trabajo
+18/09/2026,Libre Feriado Irrenunciable,Libre Feriado Irrenunciable
+19/09/2026,Libre Feriado Irrenunciable,Libre Feriado Irrenunciable
+20/09/2026,Libre,Trabajo
+21/09/2026,Trabajo,Trabajo
+22/09/2026,Trabajo,Trabajo
+23/09/2026,Trabajo,Trabajo
+24/09/2026,Trabajo,Libre
+25/09/2026,Trabajo,Trabajo
+26/09/2026,Trabajo,Trabajo
+27/09/2026,Libre,Libre
+28/09/2026,Trabajo,Trabajo
+29/09/2026,Trabajo,Trabajo
+30/09/2026,Trabajo,Trabajo
+01/10/2026,Trabajo,Trabajo
+02/10/2026,Trabajo,Trabajo
+03/10/2026,Trabajo,Trabajo
+04/10/2026,Libre,Libre
+05/10/2026,Trabajo,Trabajo
+06/10/2026,Trabajo,Trabajo
+07/10/2026,Trabajo,Libre
+08/10/2026,Trabajo,Trabajo
+09/10/2026,Trabajo,Trabajo
+10/10/2026,Trabajo,Trabajo
+11/10/2026,Libre,Trabajo
+12/10/2026,Libre,Libre
+13/10/2026,Trabajo,Trabajo
+14/10/2026,Trabajo,Trabajo
+15/10/2026,Trabajo,Trabajo
+16/10/2026,Trabajo,Trabajo
+17/10/2026,Trabajo,Trabajo
+18/10/2026,Libre,Trabajo
+19/10/2026,Trabajo,Libre
+20/10/2026,Trabajo,Trabajo
+21/10/2026,Trabajo,Trabajo
+22/10/2026,Trabajo,Trabajo
+23/10/2026,Trabajo,Trabajo
+24/10/2026,Trabajo,Trabajo
+25/10/2026,Libre,Libre
+26/10/2026,Trabajo,Trabajo
+27/10/2026,Trabajo,Trabajo
+28/10/2026,Trabajo,Trabajo
+29/10/2026,Trabajo,Trabajo
+30/10/2026,Trabajo,Trabajo
+31/10/2026,Libre,Libre
+01/11/2026,Libre,Trabajo
+02/11/2026,Trabajo,Trabajo
+03/11/2026,Trabajo,Trabajo
+04/11/2026,Trabajo,Libre Compensatorio
+05/11/2026,Trabajo,Trabajo
+06/11/2026,Trabajo,Trabajo
+07/11/2026,Trabajo,Trabajo
+08/11/2026,Libre,Libre
+09/11/2026,Trabajo,Trabajo
+10/11/2026,Trabajo,Trabajo
+11/11/2026,Trabajo,Trabajo
+12/11/2026,Trabajo,Trabajo
+13/11/2026,Trabajo,Trabajo
+14/11/2026,Trabajo,Trabajo
+15/11/2026,Libre,Libre
+16/11/2026,Trabajo,Trabajo
+17/11/2026,Trabajo,Trabajo
+18/11/2026,Trabajo,Libre
+19/11/2026,Trabajo,Trabajo
+20/11/2026,Trabajo,Trabajo
+21/11/2026,Trabajo,Trabajo
+22/11/2026,Libre,Trabajo
+23/11/2026,Trabajo,Trabajo
+24/11/2026,Trabajo,Trabajo
+25/11/2026,Trabajo,Libre
+26/11/2026,Trabajo,Trabajo
+27/11/2026,Trabajo,Trabajo
+28/11/2026,Trabajo,Trabajo
+29/11/2026,Libre,Trabajo
+30/11/2026,Trabajo,Trabajo
+01/12/2026,Trabajo,Trabajo
+02/12/2026,Trabajo,Libre
+03/12/2026,Trabajo,Trabajo
+04/12/2026,Trabajo,Trabajo
+05/12/2026,Trabajo,Trabajo
+06/12/2026,Libre,Libre
+07/12/2026,Trabajo,Trabajo
+08/12/2026,Libre,Trabajo
+09/12/2026,Trabajo,Libre Compensatorio
+10/12/2026,Trabajo,Trabajo
+11/12/2026,Trabajo,Trabajo
+12/12/2026,Trabajo,Trabajo
+13/12/2026,Libre,Libre
+14/12/2026,Trabajo,Trabajo
+15/12/2026,Trabajo,Trabajo
+16/12/2026,Trabajo,Libre
+17/12/2026,Trabajo,Trabajo
+18/12/2026,Trabajo,Trabajo
+19/12/2026,Trabajo,Trabajo
+20/12/2026,Libre,Trabajo
+21/12/2026,Trabajo,Trabajo
+22/12/2026,Trabajo,Trabajo
+23/12/2026,Trabajo,Libre
+24/12/2026,Trabajo,Trabajo
+25/12/2026,Feriado Irrenunciable,Feriado Irrenunciable
+26/12/2026,Trabajo,Trabajo
+27/12/2026,Libre,Trabajo
+28/12/2026,Trabajo,Trabajo
+29/12/2026,Trabajo,Trabajo
+30/12/2026,Trabajo,Libre
+31/12/2026,Trabajo,Trabajo
+`.trim();
+
+const DOWS = ["D","L","M","M","J","V","S"];
+const WEEKDAYS = ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
+const MONTHS = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+const ICONS = { trabajo: "💼", libre: "🙂", compensatorio: "🔄", feriado: "🎉" };
+
+let person = localStorage.getItem("turnos_person") || "hugo";
+
+const rows = RAW.split("\n").map(line => {
+  const [f, h, a] = line.split(",");
+  const [d, m, y] = f.split("/").map(Number);
+  return { date: new Date(y, m - 1, d), hugo: h, adriana: a };
+});
+
+const firstDataDate = rows[0].date;
+const lastDataDate = rows[rows.length - 1].date;
+
+function sameDay(a, b) {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+function statusClass(status) {
+  const s = (status || "").toLowerCase();
+  if (s.includes("compensator")) return "compensatorio";
+  if (s.includes("feriado")) return "feriado";
+  if (s.includes("trabajo")) return "trabajo";
+  if (s.includes("libre")) return "libre";
+  return "";
+}
+
+const today = new Date();
+today.setHours(0,0,0,0);
+
+let viewYear, viewMonth;
+if (today >= firstDataDate && today <= lastDataDate) {
+  viewYear = today.getFullYear();
+  viewMonth = today.getMonth();
+} else {
+  viewYear = firstDataDate.getFullYear();
+  viewMonth = firstDataDate.getMonth();
+}
+
+function monthBounds(y, m) {
+  return { start: new Date(y, m, 1), end: new Date(y, m + 1, 0) };
+}
+
+function canGoPrev() {
+  const { start } = monthBounds(viewYear, viewMonth);
+  const prevEnd = new Date(start.getFullYear(), start.getMonth(), 0);
+  return prevEnd >= new Date(firstDataDate.getFullYear(), firstDataDate.getMonth(), 1);
+}
+function canGoNext() {
+  const { end } = monthBounds(viewYear, viewMonth);
+  const nextStart = new Date(end.getFullYear(), end.getMonth() + 1, 1);
+  return nextStart <= new Date(lastDataDate.getFullYear(), lastDataDate.getMonth(), 1);
+}
+
+function renderToday() {
+  const slot = document.getElementById("today-slot");
+  const todayRow = rows.find(r => sameDay(r.date, today));
+  if (todayRow) {
+    const st = todayRow[person];
+    const cls = statusClass(st);
+    const isRed = cls === "compensatorio" || cls === "feriado";
+    slot.innerHTML = `<div class="today-card${isRed ? " is-red" : ""}">
+      <div>
+        <div class="label">Hoy · ${WEEKDAYS[today.getDay()]}</div>
+        <div class="date">${today.getDate()} de ${MONTHS[today.getMonth()]}</div>
+        <div class="status">${st || "—"}</div>
+      </div>
+      <div class="icon">${ICONS[cls] || "❔"}</div>
+    </div>`;
+  } else {
+    slot.innerHTML = `<div class="today-card nodata">
+      <div>
+        <div class="label">Hoy</div>
+        <div class="date">${today.getDate()} de ${MONTHS[today.getMonth()]}</div>
+        <div class="status">Sin datos cargados</div>
+      </div>
+      <div class="icon">🗓️</div>
+    </div>`;
+  }
+}
+
+function renderCalendar() {
+  document.getElementById("cal-title").textContent = `${MONTHS[viewMonth]} ${viewYear}`;
+  document.getElementById("prev-month").disabled = !canGoPrev();
+  document.getElementById("next-month").disabled = !canGoNext();
+
+  const dowsEl = document.getElementById("cal-dows");
+  dowsEl.innerHTML = DOWS.map(d => `<div class="cal-dow">${d}</div>`).join("");
+
+  const { start, end } = monthBounds(viewYear, viewMonth);
+  const leading = start.getDay();
+  const daysInMonth = end.getDate();
+
+  let cells = "";
+  let workCount = 0, offCount = 0, redCount = 0;
+  for (let i = 0; i < leading; i++) {
+    cells += `<div class="cal-cell empty"></div>`;
+  }
+  for (let day = 1; day <= daysInMonth; day++) {
+    const d = new Date(viewYear, viewMonth, day);
+    const row = rows.find(r => sameDay(r.date, d));
+    const st = row ? row[person] : null;
+    const cls = st ? statusClass(st) : "";
+    if (cls === "trabajo") workCount++;
+    if (cls === "libre") offCount++;
+    if (cls === "compensatorio" || cls === "feriado") redCount++;
+    const icon = cls && ICONS[cls] ? ICONS[cls] : "";
+    const isToday = sameDay(d, today);
+    cells += `<div class="cal-cell ${cls}${isToday ? " is-today" : ""}">
+      <div class="num">${day}</div>
+      ${icon ? `<div class="icon">${icon}</div>` : ""}
+    </div>`;
+  }
+
+  document.getElementById("cal-grid").innerHTML = cells;
+  document.getElementById("cal-summary").textContent =
+    (workCount || offCount || redCount) ? `${workCount} de trabajo · ${offCount} libres · ${redCount} compensatorios/feriados` : "Sin datos para este mes";
+
+  document.getElementById("footer-note").innerHTML =
+    `Datos cargados desde ${firstDataDate.getDate()} de ${MONTHS[firstDataDate.getMonth()]} hasta el ${lastDataDate.getDate()} de ${MONTHS[lastDataDate.getMonth()]} de ${lastDataDate.getFullYear()}.<br>Página estática — cuando cambien los turnos hay que generar y subir una nueva versión.`;
+}
+
+function renderAll() {
+  document.getElementById("btn-hugo").classList.toggle("active", person === "hugo");
+  document.getElementById("btn-adriana").classList.toggle("active", person === "adriana");
+  renderToday();
+  renderCalendar();
+}
+
+document.getElementById("btn-hugo").addEventListener("click", () => {
+  person = "hugo";
+  localStorage.setItem("turnos_person", person);
+  renderAll();
+});
+document.getElementById("btn-adriana").addEventListener("click", () => {
+  person = "adriana";
+  localStorage.setItem("turnos_person", person);
+  renderAll();
+});
+document.getElementById("prev-month").addEventListener("click", () => {
+  viewMonth -= 1;
+  if (viewMonth < 0) { viewMonth = 11; viewYear -= 1; }
+  renderAll();
+});
+document.getElementById("next-month").addEventListener("click", () => {
+  viewMonth += 1;
+  if (viewMonth > 11) { viewMonth = 0; viewYear += 1; }
+  renderAll();
+});
+
+renderAll();
+</script>
+
+</body>
+</html>
