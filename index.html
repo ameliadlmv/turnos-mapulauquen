@@ -4,56 +4,58 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Turnos · Mapulauquen</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Archivo:wght@300;400;500&display=swap" rel="stylesheet">
 <style>
   :root { color-scheme: light; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
     margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    background: #f7f7f5;
-    color: #1f1f1e;
+    font-family: 'Archivo', sans-serif;
+    background: #F3F1EC;
+    color: #2E2A35;
     padding: 18px;
     max-width: 480px;
     margin: 0 auto;
   }
-  h1 { font-size: 20px; margin: 0 0 2px 0; }
-  .subtitle { font-size: 13px; color: #90897f; margin-bottom: 18px; }
+  h1 { font-size: 20px; margin: 0 0 2px 0; font-family:'Space Grotesk',sans-serif; font-weight:600; }
+  .subtitle { font-size: 13px; color: #83868B; margin-bottom: 18px; }
 
-  .tabs { display: flex; gap: 8px; margin-bottom: 18px; background: #eeece6; padding: 4px; border-radius: 12px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 18px; background: #E6E1D8; padding: 4px; border-radius: 12px; }
   .tab-btn {
     flex: 1; padding: 10px 12px; border-radius: 9px; border: none;
-    background: transparent; font-size: 15px; font-weight: 600; cursor: pointer; color: #7a766c;
+    background: transparent; font-size: 15px; font-weight: 600; cursor: pointer; color: #83868B;
+    font-family: 'Space Grotesk', sans-serif;
   }
-  .tab-btn.active { background: #fff; color: #1f1f1e; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .tab-btn.active { background: #FAF9F6; color: #2E2A35; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 
   .today-card {
     border-radius: 18px; padding: 18px 20px; margin-bottom: 20px; color: #fff;
-    background: linear-gradient(135deg, #d97757, #c05a37);
+    background: linear-gradient(135deg, #7C8466, #5f6650);
     display: flex; align-items: center; justify-content: space-between;
   }
   .today-card .icon { font-size: 34px; line-height: 1; }
   .today-card .label { font-size: 11px; opacity: .85; text-transform: uppercase; letter-spacing: .06em; }
   .today-card .date { font-size: 15px; font-weight: 600; margin: 2px 0 4px 0; }
   .today-card .status { font-size: 20px; font-weight: 700; }
-  .today-card.nodata { background: #e5e3dc; color: #6b6a63; }
+  .today-card.nodata { background: #E6E1D8; color: #83868B; }
   .today-card.is-red { background: linear-gradient(135deg, #e05a4e, #b53a30); }
 
   .cal-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
   .cal-nav button {
-    border: none; background: #eeece6; border-radius: 50%;
-    width: 32px; height: 32px; font-size: 16px; cursor: pointer; color: #444;
+    border: none; background: #E6E1D8; border-radius: 50%;
+    width: 32px; height: 32px; font-size: 16px; cursor: pointer; color: #2E2A35;
   }
   .cal-nav button:disabled { opacity: .25; cursor: default; }
-  .cal-title { font-size: 16px; font-weight: 700; text-transform: capitalize; }
-  .cal-summary { text-align: center; font-size: 12.5px; color: #90897f; margin-bottom: 12px; }
+  .cal-title { font-size: 16px; font-weight: 700; text-transform: capitalize; font-family:'Space Grotesk',sans-serif; }
+  .cal-summary { text-align: center; font-size: 12.5px; color: #83868B; margin-bottom: 12px; }
 
   .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; margin-bottom: 4px; }
-  .cal-dow { text-align: center; font-size: 11px; font-weight: 700; color: #b3ada0; text-transform: uppercase; padding-bottom: 2px; }
+  .cal-dow { text-align: center; font-size: 11px; font-weight: 700; color: #B8B3AD; text-transform: uppercase; padding-bottom: 2px; }
   .cal-cell {
     aspect-ratio: 1 / 1;
     border-radius: 12px;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    background: #f1f0ec; color: #c2bdb0; gap: 1px;
+    background: #F3F1EC; color: #B8B3AD; gap: 1px;
   }
   .cal-cell.empty { background: transparent; }
   .cal-cell .num { font-size: 14px; font-weight: 700; }
@@ -62,17 +64,20 @@
   .cal-cell.libre { background: #e6f6ec; color: #1f8a4c; }
   .cal-cell.compensatorio { background: #fbe0df; color: #b3261e; }
   .cal-cell.feriado { background: #f7d0ce; color: #9c1c14; }
-  .cal-cell.is-today { box-shadow: 0 0 0 2.5px #d97757 inset; }
+  .cal-cell.is-today { box-shadow: 0 0 0 2.5px #7C8466 inset; }
 
   .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 16px; margin: 16px 0 22px 0; }
-  .legend-item { display: flex; align-items: center; gap: 5px; font-size: 12px; color: #7a766c; }
+  .legend-item { display: flex; align-items: center; gap: 5px; font-size: 12px; color: #83868B; }
 
-  .footer-note { font-size: 11.5px; color: #b3ada0; text-align: center; line-height: 1.5; }
+  .footer-note { font-size: 11.5px; color: #B8B3AD; text-align: center; line-height: 1.5; }
 </style>
 </head>
 <body>
 
-<h1>Turnos · Mapulauquen</h1>
+<div style="display:flex;align-items:center;gap:10px;margin-bottom:2px">
+  <img src="mapulauquen-logo-pizarra.png" alt="Mapulauquen" style="height:34px;width:auto;display:block">
+  <h1 style="margin:0">Turnos</h1>
+</div>
 <div class="subtitle">¿Trabajo hoy? Revisa tu calendario.</div>
 
 <div class="tabs">
