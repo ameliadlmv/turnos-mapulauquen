@@ -70,6 +70,9 @@
   .legend-item { display: flex; align-items: center; gap: 5px; font-size: 12px; color: #83868B; }
 
   .footer-note { font-size: 11.5px; color: #B8B3AD; text-align: center; line-height: 1.5; }
+.management {margin-top:18px;background:#faf9f6;border:1px solid #e6e1d8;border-radius:12px;padding:12px;font-size:13px}
+.management summary{cursor:pointer;font-weight:600}.management label{display:block;margin:10px 0}.management select,.management input:not([type=checkbox]),.management button {max-width:100%;padding:8px;margin-top:4px;border:1px solid #B8B3AD;border-radius:6px;background:white;color:#2e2a35}
+.management input:not([type=checkbox]),.management select{display:block;width:100%}.management button{cursor:pointer}.management ol{max-height:280px;overflow:auto;padding-left:22px}.management li{margin-bottom:8px}.cal-cell[data-key] {cursor:pointer;border:none;font-family:inherit}.cal-cell.edited {outline:1px dashed #4D4753}.cal-cell.pending {color:#83868B;background:#f0ede8}.cal-cell[disabled]{cursor:default}
 </style>
 </head>
 <body>
@@ -83,6 +86,7 @@
 <div class="tabs">
   <button class="tab-btn" id="btn-hugo">Hugo</button>
   <button class="tab-btn" id="btn-adriana">Adriana</button>
+  <button class="tab-btn" id="btn-apoyo" hidden>Apoyo</button>
 </div>
 
 <div id="today-slot"></div>
@@ -105,6 +109,27 @@
 </div>
 
 <div class="footer-note" id="footer-note"></div>
+<details class="management">
+<summary>Gestión local de turnos</summary>
+<p>Esta vista guarda cambios solamente en este navegador. No autentica usuarios, no modifica la planilla ni publica cambios para otras personas. Úsala en un equipo de administración y exporta un respaldo. No ingreses datos sensibles.</p>
+<label><input type="checkbox" id="authorized"> Tengo autorización para registrar cambios acordados.</label>
+<div id="editor" hidden>
+<label><input type="checkbox" id="support-enabled"> Habilitar apoyo temporal (enero–febrero 2027)</label>
+<label>Nombre local del apoyo <input id="support-name" maxlength="30" placeholder="Apoyo"></label>
+<button id="support-save">Guardar configuración</button>
+<form id="shift-form">
+<label>Fecha <input type="date" id="edit-date" required min="2026-04-01" max="2027-12-31"></label>
+<label>Persona <select id="edit-person"><option value="hugo">Hugo</option><option value="adriana">Adriana</option><option value="apoyo">Apoyo temporal</option></select></label>
+<label>Turno acordado <select id="edit-status" required><option value="">Sin definir</option><option>Trabajo</option><option>Trabajo R. 30%</option><option>Libre</option><option>Libre Descanso</option><option>Libre Compensatorio</option><option>Feriado Irrenunciable</option><option>No aplica</option><option>Pendiente</option></select></label>
+<label>Motivo (categoría) <select id="edit-reason"><option>Ajuste acordado</option><option>Cambio de turno</option><option>Actualización de planificación</option><option>Corrección</option></select></label>
+<button type="submit">Registrar cambio local</button>
+</form>
+<h3>Historial local</h3><p>La reversión agrega un registro; no borra el anterior.</p><ol id="history"></ol>
+<button id="export">Exportar respaldo JSON</button>
+<label>Importar respaldo JSON o planificación CSV (fecha,persona,turno; persona: hugo/adriana/apoyo) <input type="file" id="import" accept=".json,.csv"></label>
+</div>
+<p role="status" id="manage-status"></p>
+</details>
 
 <script>
 // Datos "quemados" - actualizar manualmente cuando cambien los turnos.
@@ -387,160 +412,74 @@ const RAW = `
 31/12/2026,Trabajo,Trabajo
 `.trim();
 
-const DOWS = ["D","L","M","M","J","V","S"];
-const WEEKDAYS = ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
-const MONTHS = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
-const ICONS = { trabajo: "💼", libre: "🙂", compensatorio: "🔄", feriado: "🎉" };
 
-let person = localStorage.getItem("turnos_person") || "hugo";
-
-const rows = RAW.split("\n").map(line => {
-  const [f, h, a] = line.split(",");
-  const [d, m, y] = f.split("/").map(Number);
-  return { date: new Date(y, m - 1, d), hugo: h, adriana: a };
-});
-
-const firstDataDate = rows[0].date;
-const lastDataDate = rows[rows.length - 1].date;
-
-function sameDay(a, b) {
-  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+const DOWS=["D","L","M","M","J","V","S"], WEEKDAYS=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"], MONTHS=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+const ICONS={trabajo:"💼",libre:"🙂",compensatorio:"🔄",feriado:"🎉"};
+const STATUS=["","Trabajo","Trabajo R. 30%","Libre","Libre Descanso","Libre Compensatorio","Feriado Irrenunciable","No aplica","Pendiente"];
+const REASONS=["Ajuste acordado","Cambio de turno","Actualización de planificación","Corrección","Importación CSV","Reversión"];
+const PEOPLE=["hugo","adriana","apoyo"];
+const KEY="turnos_local_v1";
+const FIRST="2026-04-01",LAST="2027-12-31";
+const el=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(2,"0");
+const dateKey=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+function keyDate(k){let [y,m,d]=k.split("-").map(Number);return new Date(y,m-1,d,12);}
+function validKey(k){return typeof k==="string"&&/^\d{4}-\d\d-\d\d$/.test(k)&&k>=FIRST&&k<=LAST&&dateKey(keyDate(k))===k}
+function allowedPerson(p,k){return PEOPLE.includes(p)&& (p!=="apoyo"||(k>="2027-01-01"&&k<="2027-02-28"))}
+function normalized(s){if(s==="Libre Feriado Irrenunciable")return "Feriado Irrenunciable";if(s==="Dom libre")return "Libre";if(s==="Libre compensatorio")return "Libre Compensatorio";if(s==="Feriado I")return "Feriado Irrenunciable";return s}
+const base={};
+RAW.split("\n").forEach(line=>{const [f,h,a]=line.split(",");let [d,m,y]=f.split("/");base[y+"-"+m+"-"+d]={hugo:normalized(h),adriana:normalized(a)}});
+function emptyState(){return {version:1,support:false,supportName:"Apoyo",events:[]}}
+function validateState(obj){
+ if(!obj||obj.version!==1||typeof obj.support!=="boolean"||typeof obj.supportName!=="string"||obj.supportName.length>30||/[\u0000-\u001f]/.test(obj.supportName)||!Array.isArray(obj.events)||obj.events.length>5000)throw Error("Respaldo no válido.");
+ const seen=new Set(), lookup=new Map();
+ for(const e of obj.events){
+   if(!e||typeof e.id!=="string"||!e.id||seen.has(e.id)||!validKey(e.date)||!allowedPerson(e.person,e.date)||!STATUS.includes(e.before)||!STATUS.includes(e.after)||!REASONS.includes(e.reason)||typeof e.at!=="string"||!Number.isFinite(Date.parse(e.at)))throw Error("Registro inválido.");
+   const lookupKey=e.date+"|"+e.person;
+   const expected=lookup.has(lookupKey)?lookup.get(lookupKey):base[e.date]?.[e.person]||"";
+   if(expected!==e.before)throw Error("El historial no coincide con el turno anterior.");
+   seen.add(e.id); lookup.set(lookupKey,e.after)
+ }
+ return {version:1,support:obj.support,supportName:obj.supportName||"Apoyo",events:obj.events.map(({id,date,person,before,after,reason,at})=>({id,date,person,before,after,reason,at}))}
 }
-
-function statusClass(status) {
-  const s = (status || "").toLowerCase();
-  if (s.includes("compensator")) return "compensatorio";
-  if (s.includes("feriado")) return "feriado";
-  if (s.includes("trabajo")) return "trabajo";
-  if (s.includes("libre")) return "libre";
-  return "";
+let state=emptyState(),storageError="";
+try {const saved=localStorage.getItem(KEY); if(saved)state=validateState(JSON.parse(saved));}catch(e){storageError="No se pudo leer el respaldo local; se mantienen los datos originales. "+e.message;}
+let person="hugo";
+try {person=localStorage.getItem("turnos_person")||"hugo";}catch(e){}
+if(!PEOPLE.includes(person)||person==="apoyo"&&!state.support)person="hugo";
+function nameFor(p){return {hugo:"Hugo",adriana:"Adriana",apoyo:state.supportName}[p]}
+function readShift(k,p,s=state){for(let i=s.events.length-1;i>=0;i--){let e=s.events[i];if(e.date===k&&e.person===p)return e.after}return base[k]?.[p]||""}
+function changed(k,p){return state.events.some(e=>e.date===k&&e.person===p)}
+function authorized(){return el("authorized").checked}
+function message(s){el("manage-status").textContent=s}
+function saveState(next){if(!authorized())throw Error("Confirma primero la autorización.");const valid=validateState(next);try{localStorage.setItem(KEY,JSON.stringify(valid));}catch(e){throw Error("No se pudo guardar en el navegador; exporta tu respaldo antes de seguir.")}state=valid}
+function addEvent(next,k,p,after,reason){if(!validKey(k)||!allowedPerson(p,k)||!STATUS.includes(after)||!REASONS.includes(reason))throw Error("Fecha, persona o turno inválido.");let before=readShift(k,p,next);if(before===after)return false;next.events.push({id:crypto.randomUUID(),date:k,person:p,before,after,reason,at:new Date().toISOString()});return true}
+function record(k,p,after,reason){let next=JSON.parse(JSON.stringify(state));if(p==="apoyo"&&!state.support)throw Error("Configura primero el apoyo temporal.");if(!addEvent(next,k,p,after,reason)){message("No hay cambio.");return;}saveState(next);message("Cambio registrado en este navegador.");renderAll();}
+function statusClass(status){const s=(status||"").toLowerCase();if(s.includes("compensator"))return "compensatorio";if(s.includes("feriado"))return "feriado";if(s.includes("trabajo"))return "trabajo";if(s.includes("libre"))return "libre";return ""}
+const today=new Date();const todayKey=dateKey(today);let viewYear=today.getFullYear(),viewMonth=today.getMonth();if(todayKey<FIRST){viewYear=2026;viewMonth=3;}else if(todayKey>LAST){viewYear=2027;viewMonth=11}
+function renderToday(){let st=allowedPerson(person,todayKey)?readShift(todayKey,person):"",cls=statusClass(st);el("today-slot").innerHTML='<div class="today-card'+(!st?' nodata':cls==="compensatorio"||cls==="feriado"?' is-red':'')+'"><div><div class="label">Hoy · '+WEEKDAYS[today.getDay()]+'</div><div class="date">'+today.getDate()+' de '+MONTHS[today.getMonth()]+'</div><div class="status">'+(st||"Sin turno definido")+'</div></div><div class="icon">'+(ICONS[cls]||"🗓️")+'</div></div>'}
+function renderCalendar(){const y=viewYear,m=viewMonth;el("cal-title").textContent=MONTHS[m]+" "+y;el("prev-month").disabled=y===2026&&m===3;el("next-month").disabled=y===2027&&m===11;el("cal-dows").innerHTML=DOWS.map(d=>'<div class="cal-dow">'+d+'</div>').join("");let lead=new Date(y,m,1).getDay(),days=new Date(y,m+1,0).getDate();let cells="", counts={trabajo:0,libre:0,red:0,pending:0};
+ for(let i=0;i<lead;i++)cells+='<div class="cal-cell empty"></div>';
+ for(let day=1;day<=days;day++){let k=dateKey(new Date(y,m,day,12)),allowed=allowedPerson(person,k),st=allowed?readShift(k,person):"",cls=statusClass(st);if(cls==="trabajo"||cls==="libre")counts[cls]++;else if(cls)counts.red++;else counts.pending++;let c=cls||"pending";cells+='<button type="button" class="cal-cell '+c+(k===todayKey?" is-today":"")+(changed(k,person)?" edited":"")+'" data-key="'+k+'" title="'+(st||"Sin definir")+'" aria-label="'+k+": "+(st||"Sin definir")+'" '+(!allowed||!authorized()?"disabled":"")+'><span class="num">'+day+'</span><span class="icon">'+(ICONS[cls]||"·")+'</span></button>'}
+ el("cal-grid").innerHTML=cells;el("cal-summary").textContent=counts.trabajo+" trabajo · "+counts.libre+" libres · "+counts.red+" compensatorios/feriados · "+counts.pending+" sin definir";el("footer-note").textContent="Base publicada: abril–diciembre 2026. Año 2027: sin definir hasta cargar una planificación aprobada. Las marcas punteadas son cambios locales, no compartidos.";
 }
-
-const today = new Date();
-today.setHours(0,0,0,0);
-
-let viewYear, viewMonth;
-if (today >= firstDataDate && today <= lastDataDate) {
-  viewYear = today.getFullYear();
-  viewMonth = today.getMonth();
-} else {
-  viewYear = firstDataDate.getFullYear();
-  viewMonth = firstDataDate.getMonth();
+function renderHistory(){let list=el("history");list.replaceChildren();state.events.slice().reverse().slice(0,100).forEach(e=>{let li=document.createElement("li"), b=document.createElement("button");li.textContent=e.date+" · "+nameFor(e.person)+" · "+(e.before||"Sin definir")+" → "+(e.after||"Sin definir")+" · "+e.reason+" · "+new Date(e.at).toLocaleString("es-CL")+" ";b.textContent="Revertir";b.disabled=state.events.slice().reverse().find(x=>x.date===e.date&&x.person===e.person)?.id!==e.id||(!state.support&&e.person==="apoyo");b.onclick=()=>attempt(()=>record(e.date,e.person,e.before,"Reversión"));li.append(b);list.append(li)})}
+function renderAll(){if(person==="apoyo"&&!state.support)person="hugo";PEOPLE.forEach(p=>el("btn-"+p).classList.toggle("active",person===p));el("btn-apoyo").hidden=!state.support;el("btn-apoyo").textContent=state.supportName;el("support-enabled").checked=state.support;el("support-name").value=state.supportName;el("edit-person").options[2].disabled=!state.support;renderToday();renderCalendar();if(authorized())renderHistory()}
+function attempt(f){try{f()}catch(e){message(e.message)}}
+PEOPLE.forEach(p=>el("btn-"+p).onclick=()=>{if(p==="apoyo"&&!state.support)return;person=p;try{localStorage.setItem("turnos_person",p)}catch(e){} renderAll()});
+el("prev-month").onclick=()=>{if(viewYear===2026&&viewMonth===3)return;if(--viewMonth<0){viewMonth=11;viewYear--}renderAll()};
+el("next-month").onclick=()=>{if(viewYear===2027&&viewMonth===11)return;if(++viewMonth>11){viewMonth=0;viewYear++}renderAll()};
+el("authorized").onchange=()=>{el("editor").hidden=!authorized();renderAll()};
+el("support-save").onclick=()=>attempt(()=>{let next={...state,support:el("support-enabled").checked,supportName:el("support-name").value.trim()||"Apoyo"};saveState(next);renderAll();message("Configuración local guardada.")});
+el("cal-grid").onclick=e=>{let b=e.target.closest("button[data-key]");if(!b||!authorized())return;el("edit-date").value=b.dataset.key;el("edit-person").value=person;el("edit-status").value=readShift(b.dataset.key,person);el("shift-form").scrollIntoView({block:"center",behavior:"smooth"})};
+el("shift-form").onsubmit=e=>{e.preventDefault();attempt(()=>record(el("edit-date").value,el("edit-person").value,el("edit-status").value,el("edit-reason").value))};
+el("export").onclick=()=>attempt(()=>{if(!authorized())throw Error("Confirma la autorización.");let url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:"application/json"}));let a=document.createElement("a");a.href=url;a.download="turnos-respaldo-local-"+dateKey(new Date())+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
+function csvState(text){let lines=text.replace(/^\uFEFF/,"").trim().split(/\r?\n/);if(lines.length>1000)throw Error("CSV demasiado grande.");let sep=lines[0].includes(";")?";":",";if(lines.shift().trim().toLowerCase()!==["fecha","persona","turno"].join(sep))throw Error("Cabecera CSV: fecha,persona,turno.");let next=JSON.parse(JSON.stringify(state)),keys=new Set();
+ for(let line of lines){if(!line.trim())continue;let cols=line.split(sep).map(x=>x.trim());if(cols.length!==3)throw Error("CSV no válido.");let [k,p,status]=cols;p=p.toLowerCase();if(/^\d\d\/\d\d\/\d{4}$/.test(k)){let [d,m,y]=k.split("/");k=y+"-"+m+"-"+d}status=normalized(status);if(keys.has(k+"|"+p))throw Error("Fecha/persona repetida en CSV.");keys.add(k+"|"+p);if(p==="apoyo"&&!next.support)throw Error("Habilita el apoyo primero.");addEvent(next,k,p,status,"Importación CSV")}
+ return next
 }
-
-function monthBounds(y, m) {
-  return { start: new Date(y, m, 1), end: new Date(y, m + 1, 0) };
-}
-
-function canGoPrev() {
-  const { start } = monthBounds(viewYear, viewMonth);
-  const prevEnd = new Date(start.getFullYear(), start.getMonth(), 0);
-  return prevEnd >= new Date(firstDataDate.getFullYear(), firstDataDate.getMonth(), 1);
-}
-function canGoNext() {
-  const { end } = monthBounds(viewYear, viewMonth);
-  const nextStart = new Date(end.getFullYear(), end.getMonth() + 1, 1);
-  return nextStart <= new Date(lastDataDate.getFullYear(), lastDataDate.getMonth(), 1);
-}
-
-function renderToday() {
-  const slot = document.getElementById("today-slot");
-  const todayRow = rows.find(r => sameDay(r.date, today));
-  if (todayRow) {
-    const st = todayRow[person];
-    const cls = statusClass(st);
-    const isRed = cls === "compensatorio" || cls === "feriado";
-    slot.innerHTML = `<div class="today-card${isRed ? " is-red" : ""}">
-      <div>
-        <div class="label">Hoy · ${WEEKDAYS[today.getDay()]}</div>
-        <div class="date">${today.getDate()} de ${MONTHS[today.getMonth()]}</div>
-        <div class="status">${st || "—"}</div>
-      </div>
-      <div class="icon">${ICONS[cls] || "❔"}</div>
-    </div>`;
-  } else {
-    slot.innerHTML = `<div class="today-card nodata">
-      <div>
-        <div class="label">Hoy</div>
-        <div class="date">${today.getDate()} de ${MONTHS[today.getMonth()]}</div>
-        <div class="status">Sin datos cargados</div>
-      </div>
-      <div class="icon">🗓️</div>
-    </div>`;
-  }
-}
-
-function renderCalendar() {
-  document.getElementById("cal-title").textContent = `${MONTHS[viewMonth]} ${viewYear}`;
-  document.getElementById("prev-month").disabled = !canGoPrev();
-  document.getElementById("next-month").disabled = !canGoNext();
-
-  const dowsEl = document.getElementById("cal-dows");
-  dowsEl.innerHTML = DOWS.map(d => `<div class="cal-dow">${d}</div>`).join("");
-
-  const { start, end } = monthBounds(viewYear, viewMonth);
-  const leading = start.getDay();
-  const daysInMonth = end.getDate();
-
-  let cells = "";
-  let workCount = 0, offCount = 0, redCount = 0;
-  for (let i = 0; i < leading; i++) {
-    cells += `<div class="cal-cell empty"></div>`;
-  }
-  for (let day = 1; day <= daysInMonth; day++) {
-    const d = new Date(viewYear, viewMonth, day);
-    const row = rows.find(r => sameDay(r.date, d));
-    const st = row ? row[person] : null;
-    const cls = st ? statusClass(st) : "";
-    if (cls === "trabajo") workCount++;
-    if (cls === "libre") offCount++;
-    if (cls === "compensatorio" || cls === "feriado") redCount++;
-    const icon = cls && ICONS[cls] ? ICONS[cls] : "";
-    const isToday = sameDay(d, today);
-    cells += `<div class="cal-cell ${cls}${isToday ? " is-today" : ""}">
-      <div class="num">${day}</div>
-      ${icon ? `<div class="icon">${icon}</div>` : ""}
-    </div>`;
-  }
-
-  document.getElementById("cal-grid").innerHTML = cells;
-  document.getElementById("cal-summary").textContent =
-    (workCount || offCount || redCount) ? `${workCount} de trabajo · ${offCount} libres · ${redCount} compensatorios/feriados` : "Sin datos para este mes";
-
-  document.getElementById("footer-note").innerHTML =
-    `Datos cargados desde ${firstDataDate.getDate()} de ${MONTHS[firstDataDate.getMonth()]} hasta el ${lastDataDate.getDate()} de ${MONTHS[lastDataDate.getMonth()]} de ${lastDataDate.getFullYear()}.<br>Página estática — cuando cambien los turnos hay que generar y subir una nueva versión.`;
-}
-
-function renderAll() {
-  document.getElementById("btn-hugo").classList.toggle("active", person === "hugo");
-  document.getElementById("btn-adriana").classList.toggle("active", person === "adriana");
-  renderToday();
-  renderCalendar();
-}
-
-document.getElementById("btn-hugo").addEventListener("click", () => {
-  person = "hugo";
-  localStorage.setItem("turnos_person", person);
-  renderAll();
-});
-document.getElementById("btn-adriana").addEventListener("click", () => {
-  person = "adriana";
-  localStorage.setItem("turnos_person", person);
-  renderAll();
-});
-document.getElementById("prev-month").addEventListener("click", () => {
-  viewMonth -= 1;
-  if (viewMonth < 0) { viewMonth = 11; viewYear -= 1; }
-  renderAll();
-});
-document.getElementById("next-month").addEventListener("click", () => {
-  viewMonth += 1;
-  if (viewMonth > 11) { viewMonth = 0; viewYear += 1; }
-  renderAll();
-});
-
-renderAll();
+el("import").onchange=async e=>{let f=e.target.files[0];if(!f)return;try{if(!authorized()||f.size>2000000)throw Error("Importación no autorizada o archivo demasiado grande.");let text=await f.text(),isCSV=f.name.toLowerCase().endsWith(".csv"),next=isCSV?csvState(text):validateState(JSON.parse(text));if(!isCSV&&state.events.some((event,i)=>JSON.stringify(event)!==JSON.stringify(next.events[i])))throw Error("El respaldo entrante no contiene todo el historial local. Para evitar pérdidas, usa otro perfil de navegador.");if(!confirm("¿Registrar "+(isCSV?"los turnos aprobados de este CSV":"el respaldo privado")+" en este navegador?"))return;saveState(next);renderAll();message("Importación local completada.")}catch(err){message(err.message)}finally{e.target.value=""}};
+if(storageError)message(storageError);renderAll();
 </script>
-
 </body>
 </html>

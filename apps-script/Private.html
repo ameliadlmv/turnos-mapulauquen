@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es"><head><base target="_top"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Turnos · Mapulauquen</title><style>
+:root{color-scheme:light}body{font-family:Archivo,system-ui,sans-serif;color:#2e2a35;background:#f3f1ec;margin:1rem;max-width:920px}h1,h2{font-family:"Space Grotesk",system-ui,sans-serif}button,input,select{font:inherit;padding:.55rem;border:1px solid #b8b3ad;border-radius:7px;background:#faf9f6}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}label{display:block;margin:10px 0}#scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:.9rem}td,th{padding:.45rem;text-align:left;border-bottom:1px solid #b8b3ad}td.work{background:#eaeefc;color:#3d4fb0}td.off{background:#e6f6ec;color:#1f8a4c}td.comp{background:#fbe0df;color:#b3261e}td.unknown{background:#e6e1d8;color:#4d4753}small{display:block}#editor{padding:12px;margin:18px 0;background:#faf9f6;border-radius:10px}#status{min-height:1.5rem}ul{padding-left:1.2rem}
+</style></head><body>
+<h1>Turnos · Mapulauquen</h1><p>Planificación privada compartida. El turno autorizado tiene prioridad sobre el turno base. Si no hay turno, queda sin definir.</p>
+<label>Mes <input type="month" id="month" min="2027-01" max="2027-12" value="2027-01"></label>
+<button id="reload" type="button">Actualizar</button><p role="status" id="status"></p>
+<div id="scroll"><table><thead id="heads"></thead><tbody id="rows"></tbody></table></div>
+<section id="editor" hidden><h2>Modificar turno confirmado</h2>
+<form id="form"><label>Fecha <select id="date"></select></label><label>Persona <select id="person"></select></label><p id="current"></p>
+<label>Nuevo turno <select id="next"><option value="">Restaurar el turno base</option><option>Trabajo</option><option>Libre</option><option>Dom libre</option><option>Libre compensatorio</option><option>Feriado I</option><option>No aplica</option><option>Pendiente</option></select></label>
+<label>Motivo <select id="reason"><option>Ajuste acordado</option><option>Cambio de turno</option><option>Actualización de planificación</option><option>Corrección</option><option>Reversión</option></select></label>
+<label><input type="checkbox" id="confirmed" required> Confirmo que este cambio fue acordado/autorizado.</label><button id="save" type="submit">Registrar en planilla</button></form>
+<h2>Historial de este mes</h2><p>Para revertir un cambio, registra un nuevo ajuste. El historial conserva el anterior.</p><ul id="history"></ul></section>
+<script>
+const $=id=>document.getElementById(id);
+let data=null, monthToken=0,busy=false,names=["Hugo","Adriana","Apoyo temporal"];
+function say(t){$("status").textContent=t}
+function selectorOptions(el,items){el.replaceChildren();items.forEach(([value,label])=>{let op=document.createElement("option");op.value=value;op.textContent=label;el.append(op)})}
+function classification(s){s=(s||"").toLowerCase();return s.includes("compensator")||s.includes("feriado")?"comp":s.includes("trabajo")?"work":s.includes("libre")?"off":"unknown"}
+function load(){
+ const ym=$("month").value;if(!/^2027-(0[1-9]|1[0-2])$/.test(ym)){say("Selecciona un mes de 2027.");return}
+ const token=++monthToken;data=null;$("editor").hidden=true;$("rows").replaceChildren();say("Cargando planificación...");google.script.run.withSuccessHandler(d=>{if(token!==monthToken)return;data=d;names[2]=d.supportName;render();say("Planificación actualizada.");if(d.canEdit)history(ym,token)}).withFailureHandler(e=>{if(token===monthToken)say(e.message||"No se pudo cargar.")}).getMonth(ym)
+}
+function render(){const support=$("month").value<="2027-02",people=support?[0,1,2]:[0,1];let tr=document.createElement("tr");["Fecha",...people.map(p=>names[p])].forEach(v=>{let th=document.createElement("th");th.textContent=v;tr.append(th)});$("heads").replaceChildren(tr);$("rows").replaceChildren();
+ data.rows.forEach(r=>{let row=document.createElement("tr"),date=document.createElement("td");date.textContent=r.date;row.append(date);people.forEach(p=>{let td=document.createElement("td"),s=r.override[p]||r.base[p]||"Sin definir";td.textContent=s;td.className=classification(s);if(r.override[p]){let info=document.createElement("small");info.textContent="Autorizado · base: "+(r.base[p]||"Sin definir");td.append(info)}row.append(td)});$("rows").append(row)});
+ $("editor").hidden=!data.canEdit||!data.rows.length;if(data.canEdit&&data.rows.length){selectorOptions($("date"),data.rows.map(r=>[r.date,r.date]));selectorOptions($("person"),people.map(p=>[p,names[p]]));showCurrent()}}
+function showCurrent(){if(!data)return;let r=data.rows.find(r=>r.date===$("date").value),p=Number($("person").value);if(!r)return;$("current").textContent="Base: "+(r.base[p]||"Sin definir")+" · Autorizado: "+(r.override[p]||"ninguno");$("next").value=r.override[p];$("confirmed").checked=false}
+function history(ym,token){google.script.run.withSuccessHandler(items=>{if(token!==monthToken)return;$("history").replaceChildren();items.forEach(h=>{let li=document.createElement("li");li.textContent=h.date+" · "+(names[h.person]||"Apoyo")+" · "+(h.prev||"Base")+" → "+(h.next||"Base")+" · "+h.reason+" · "+h.actor+" · "+h.status+" · "+new Date(h.at).toLocaleString("es-CL");$("history").append(li)})}).withFailureHandler(e=>say(e.message||"Historial no disponible.")).getHistory(ym)}
+$("month").onchange=load;$("reload").onclick=load;$("date").onchange=showCurrent;$("person").onchange=showCurrent;
+$("form").onsubmit=e=>{e.preventDefault();if(busy||!data?.canEdit||!$("confirmed").checked)return;const r=data.rows.find(r=>r.date===$("date").value),person=Number($("person").value);if(!r)return;let req={id:crypto.randomUUID(),date:r.date,person,expected:r.override[person],expectedBase:r.base[person],next:$("next").value,reason:$("reason").value};busy=true;$("save").disabled=true;say("Registrando...");google.script.run.withSuccessHandler(()=>{busy=false;$("save").disabled=false;load()}).withFailureHandler(err=>{busy=false;$("save").disabled=false;say(err.message||"Error al guardar. Recarga la planificación antes de reintentar.")}).saveShift(req)};
+load();setInterval(()=>{if(!busy&&$("editor").hidden)load()},60000);
+</script></body></html>
